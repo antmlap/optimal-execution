@@ -54,9 +54,13 @@ def replay(folder, filename, lookback):
     shares = float(cfg["shares"])
     params = tuple(float(cfg[k]) for k in ("gamma", "eta", "spread"))
     x = np.genfromtxt(folder / "inventory.csv", names=True, delimiter=",")
-    ac, twap = -np.diff(x["ac"]), -np.diff(x["twap"])
-    if len(ac) != n or ac.min() < 0 or not np.isclose(ac.sum(), shares):
+    if x.shape != (n + 1,) or not np.array_equal(x["step"], np.arange(n + 1)):
         raise ValueError("schedule does not match model")
+    for inventory in (x["ac"], x["twap"]):
+        if (inventory[0] != shares or inventory[-1] != 0 or
+                not np.isfinite(inventory).all() or np.any(np.diff(inventory) > 0)):
+            raise ValueError("schedule does not match model")
+    ac, twap = -np.diff(x["ac"]), -np.diff(x["twap"])
     history = []
     rows = []
     for day, mid, volume in sessions(filename, n):

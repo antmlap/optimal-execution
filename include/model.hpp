@@ -38,7 +38,9 @@ struct Model {
 
 inline Curve twap(const Model& m) {
     Curve x(m.steps + 1);
-    for (int i = 0; i <= m.steps; ++i)
+    // Preserve the exact initial quantity even when shares * steps / steps rounds.
+    x[0] = m.shares;
+    for (int i = 1; i < m.steps; ++i)
         x[i] = m.shares * (m.steps - i) / m.steps;
     return x;
 }

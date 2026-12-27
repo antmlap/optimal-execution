@@ -57,6 +57,13 @@ class Study(unittest.TestCase):
         self.assertEqual(self.cost["expected_bp"].argmin(), 1)
         self.assertEqual(self.cost["sd_bp"].argmin(), 0)
 
+    def test_fractional_initial_inventory(self):
+        # Multiplying 1000.01 by three and dividing back loses one ulp.
+        self.study("--steps", 3, "--shares", 1000.01, "--lambda", 0)
+        self.assertEqual(self.x["twap"][0], 1000.01)
+        np.testing.assert_allclose(-np.diff(self.x["twap"]), 1000.01 / 3)
+        np.testing.assert_array_equal(self.x["ac"], self.x["twap"])
+
     def test_frontier(self):
         self.study()
         f = self.load("frontier")
@@ -136,6 +143,21 @@ class Study(unittest.TestCase):
         file.write_text("date,step,mid,volume\n2025-01-02,0,100,20\n2025-01-03,0,99,80\n")
         with self.assertRaisesRegex(ValueError, "incomplete"):
             replay(self.root, file, 1)
+
+    def test_reject_corrupt_replay_inventory(self):
+        self.study("--steps", 2)
+        prices = self.root / "prices.csv"
+        prices.write_text("date,step,mid,volume\n2025-01-02,0,100,20\n2025-01-02,1,99,80\n"
+                          "2025-01-03,0,100,10\n2025-01-03,1,101,90\n")
+        for field, values in [("twap", [1e6, 2e6, 0]), ("twap", [1e6, np.nan, 0]),
+                              ("ac", [1e6 + 1, 5e5, 1]), ("step", [0, 2, 1])]:
+            with self.subTest(field=field, values=values):
+                np.savetxt(self.root / "inventory.csv",
+                           np.column_stack([values if key == field else self.x[key]
+                                            for key in ("step", "ac", "twap")]),
+                           delimiter=",", header="step,ac,twap", comments="")
+                with self.assertRaisesRegex(ValueError, "schedule does not match model"):
+                    replay(self.root, prices, 1)
 
     def test_misspecification(self):
         self.study()
